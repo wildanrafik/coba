@@ -1,0 +1,2351 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AbsensiKu Pro — Login Bebas, Selfie Watermark & Geo-Fence Absensi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .mirror-video {
+            transform: scaleX(-1);
+        }
+        @keyframes cameraFlash {
+            0% { opacity: 0.92; }
+            100% { opacity: 0; }
+        }
+        .animate-flash {
+            animation: cameraFlash 0.35s ease-out forwards;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-800 antialiased selection:bg-indigo-100 selection:text-indigo-800">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-[80] flex flex-col gap-2.5 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+
+    <!-- ===================================================================== -->
+    <!-- OVERLAY KUNCI GEO-FENCE (MODE KETAT / DI LUAR KOORDINAT TERTENTU)   -->
+    <!-- ===================================================================== -->
+    <div id="geofence-lock-overlay" class="fixed inset-0 z-[60] hidden bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl max-w-lg w-full border border-rose-200 shadow-2xl overflow-hidden my-auto">
+            <div class="bg-gradient-to-r from-rose-600 to-red-700 px-6 py-5 text-white flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3.5">
+                    <div class="bg-white/15 p-3 rounded-2xl border border-white/20">
+                        <i data-lucide="shield-alert" class="w-7 h-7 text-white"></i>
+                    </div>
+                    <div>
+                        <span class="inline-block text-[10px] font-bold uppercase tracking-wider bg-black/25 px-2.5 py-0.5 rounded-full mb-1">
+                            Akses Terkunci • Geo-Fence Aktif
+                        </span>
+                        <h2 class="text-lg font-extrabold leading-snug">Di Luar Koordinat Zona Diizinkan</h2>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <p id="lock-reason-desc" class="text-sm text-slate-600 leading-relaxed">
+                    Aplikasi <strong>AbsensiKu Pro</strong> hanya dapat digunakan apabila posisi GPS Anda berada di dalam radius koordinat kantor yang telah ditentukan oleh Admin HRD.
+                </p>
+
+                <!-- Detail Jarak & Koordinat -->
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-slate-500 font-medium">Posisi GPS Anda:</span>
+                        <span id="lock-user-coords" class="font-mono font-semibold text-slate-800">Mendeteksi...</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-slate-500 font-medium">Akurasi GPS:</span>
+                        <span id="lock-user-accuracy" class="font-mono font-semibold text-slate-700">-</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-slate-500 font-medium">Zona Terdekat:</span>
+                        <span id="lock-nearest-zone" class="font-semibold text-indigo-700">-</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                        <span class="text-slate-500 font-semibold">Jarak Saat Ini vs Radius:</span>
+                        <span id="lock-distance-summary" class="font-bold text-rose-600">-</span>
+                    </div>
+                </div>
+
+                <!-- Daftar Zona Aktif yang Diizinkan -->
+                <div>
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Titik Koordinat Zona Diizinkan</p>
+                    <div id="lock-zones-list" class="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar pr-1"></div>
+                </div>
+
+                <!-- Tombol Aksi -->
+                <div class="flex flex-col sm:flex-row gap-2.5 pt-2">
+                    <button type="button" id="lock-recheck-gps-btn"
+                        class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 rounded-xl shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2">
+                        <i data-lucide="radar" class="w-4 h-4"></i>
+                        Cek Ulang Lokasi GPS
+                    </button>
+                    <button type="button" id="lock-admin-bypass-btn"
+                        class="hidden sm:w-auto bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-2.5 px-4 rounded-xl border border-slate-300 transition flex items-center justify-center gap-1.5"
+                        title="Masuk ke pengaturan Admin HRD">
+                        <i data-lucide="sliders" class="w-4 h-4"></i>
+                        Panel Admin
+                    </button>
+                </div>
+
+                <p class="text-[11px] text-slate-400 text-center">
+                    Pastikan layanan lokasi (GPS) perangkat aktif dan izin lokasi browser telah diberikan.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- HEADER GLOBAL                                                         -->
+    <!-- ===================================================================== -->
+    <header class="bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-2xs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="bg-gradient-to-br from-indigo-600 to-violet-600 text-white p-2.5 rounded-2xl shadow-md shadow-indigo-200/80">
+                    <i data-lucide="shield-check" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">AbsensiKu Pro</h1>
+                        <span id="sim-header-badge" class="hidden text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
+                            Simulasi GPS Aktif
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500">Login Bebas • Selfie Watermark • Geo-Fence Absensi • Rekapan HRD</p>
+                </div>
+            </div>
+
+            <!-- Jam, Status Geo-Fence Absensi & Info Akun -->
+            <div class="flex flex-wrap items-center gap-2.5 sm:gap-3.5">
+                <!-- Status Geo-Fence Pill -->
+                <button type="button" id="header-geofence-btn"
+                    class="flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer"
+                    title="Klik untuk cek ulang lokasi GPS">
+                    <span id="header-geofence-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+                    <span id="header-geofence-text">Mengecek Zona...</span>
+                </button>
+
+                <!-- Jam Real-Time WIB -->
+                <div class="hidden md:flex flex-col items-end bg-slate-50 border border-slate-200/80 px-3.5 py-1.5 rounded-xl">
+                    <span id="live-date" class="text-[11px] font-medium text-slate-500">Memuat tanggal...</span>
+                    <span id="live-clock" class="text-sm font-bold text-indigo-600 tabular-nums">00:00:00 WIB</span>
+                </div>
+
+                <!-- Badge User Login & Logout -->
+                <div id="user-session-bar" class="hidden items-center gap-2 bg-slate-50 border border-slate-200 pl-3 pr-1.5 py-1 rounded-xl">
+                    <div class="text-right leading-tight mr-1">
+                        <div id="session-user-name" class="text-xs font-bold text-slate-800">-</div>
+                        <div id="session-user-role" class="text-[10px] font-semibold text-indigo-600 uppercase">-</div>
+                    </div>
+                    <button type="button" id="logout-btn"
+                        class="bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 hover:border-rose-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition flex items-center gap-1"
+                        title="Keluar dari akun">
+                        <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                        <span>Keluar</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- KONTEN UTAMA                                                           -->
+    <!-- ===================================================================== -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- 1. HALAMAN LOGIN & REGISTRASI (BEBAS DARI LOKASI MANA SAJA)      -->
+        <!-- ----------------------------------------------------------------- -->
+        <section id="auth-view" class="max-w-5xl mx-auto">
+            <!-- Info: Login & Registrasi Bebas di Mana Saja -->
+            <div class="mb-5 p-4 rounded-2xl border bg-indigo-50/80 border-indigo-200 text-indigo-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <i data-lucide="globe" class="w-5 h-5 shrink-0 mt-0.5 text-indigo-600"></i>
+                    <div class="text-xs space-y-0.5">
+                        <p class="font-bold text-sm">Login & Registrasi Akun Terbuka dari Lokasi Mana Saja</p>
+                        <p class="text-indigo-800/90">Anda bebas masuk atau mendaftar akun dari mana saja. Pembatasan titik koordinat (Geo-Fence) hanya berlaku saat melakukan <strong>pengiriman absensi</strong>.</p>
+                    </div>
+                </div>
+                <span class="shrink-0 text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl self-start sm:self-center">
+                    Akses Login Bebas
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <!-- Kolom Kiri: Form Login & Registrasi -->
+                <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    <!-- Tab Login / Registrasi -->
+                    <div class="grid grid-cols-2 border-b border-slate-100 bg-slate-50/70 p-1.5 gap-1.5">
+                        <button type="button" id="tab-login-btn"
+                            class="py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-bold bg-white text-indigo-600 shadow-2xs border border-slate-200/70 transition">
+                            Masuk ke Akun
+                        </button>
+                        <button type="button" id="tab-register-btn"
+                            class="py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition">
+                            Daftar Karyawan Baru
+                        </button>
+                    </div>
+
+                    <!-- Form Login -->
+                    <form id="login-form" class="p-6 space-y-4">
+                        <div>
+                            <label for="login-identifier" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                                ID Karyawan atau Email
+                            </label>
+                            <input type="text" id="login-identifier" required placeholder="Contoh: EMP001 atau hr@absensiku.id"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <div>
+                            <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Kata Sandi
+                            </label>
+                            <input type="password" id="login-password" required placeholder="Masukkan kata sandi"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <button type="submit"
+                            class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2 text-sm">
+                            <i data-lucide="log-in" class="w-4 h-4"></i>
+                            Masuk Aplikasi
+                        </button>
+
+                        <!-- Login Cepat 1-Klik -->
+                        <div class="pt-4 border-t border-slate-100">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                                Login Cepat 1-Klik (Akun Demo)
+                            </p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button type="button" onclick="quickDemoLogin('ADMIN001')"
+                                    class="p-3 rounded-2xl border border-violet-200 bg-violet-50/60 hover:bg-violet-100/70 text-left transition">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-violet-900">Admin HRD</span>
+                                        <i data-lucide="shield" class="w-4 h-4 text-violet-600"></i>
+                                    </div>
+                                    <p class="text-[11px] text-violet-700 mt-0.5">ID: ADMIN001 • Sandi: admin123</p>
+                                </button>
+
+                                <button type="button" onclick="quickDemoLogin('EMP001')"
+                                    class="p-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100/70 text-left transition">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-indigo-900">Budi Santoso</span>
+                                        <i data-lucide="user-check" class="w-4 h-4 text-indigo-600"></i>
+                                    </div>
+                                    <p class="text-[11px] text-indigo-700 mt-0.5">ID: EMP001 • Sandi: 123456</p>
+                                </button>
+
+                                <button type="button" onclick="quickDemoLogin('EMP002')"
+                                    class="p-3 rounded-2xl border border-sky-200 bg-sky-50/60 hover:bg-sky-100/70 text-left transition">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-sky-900">Sari Wulandari</span>
+                                        <i data-lucide="user-check" class="w-4 h-4 text-sky-600"></i>
+                                    </div>
+                                    <p class="text-[11px] text-sky-700 mt-0.5">ID: EMP002 • Sandi: 123456</p>
+                                </button>
+
+                                <button type="button" onclick="quickDemoLogin('EMP003')"
+                                    class="p-3 rounded-2xl border border-teal-200 bg-teal-50/60 hover:bg-teal-100/70 text-left transition">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-teal-900">Raka Pratama</span>
+                                        <i data-lucide="user-check" class="w-4 h-4 text-teal-600"></i>
+                                    </div>
+                                    <p class="text-[11px] text-teal-700 mt-0.5">ID: EMP003 • Sandi: 123456</p>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- Form Registrasi Karyawan Baru -->
+                    <form id="register-form" class="p-6 space-y-3.5 hidden">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label for="reg-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
+                                <input type="text" id="reg-name" required placeholder="Contoh: Rina Wijaya"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="reg-emp-id" class="block text-xs font-semibold text-slate-700 mb-1">ID Karyawan *</label>
+                                <input type="text" id="reg-emp-id" required placeholder="Contoh: EMP004"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label for="reg-email" class="block text-xs font-semibold text-slate-700 mb-1">Email Kantor *</label>
+                                <input type="email" id="reg-email" required placeholder="rina@absensiku.id"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="reg-dept" class="block text-xs font-semibold text-slate-700 mb-1">Divisi / Departemen *</label>
+                                <input type="text" id="reg-dept" required placeholder="Contoh: Finance"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="reg-password" class="block text-xs font-semibold text-slate-700 mb-1">Buat Kata Sandi *</label>
+                            <input type="password" id="reg-password" required minlength="4" placeholder="Minimal 4 karakter"
+                                class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <button type="submit"
+                            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md shadow-emerald-200 transition flex items-center justify-center gap-2 text-sm">
+                            <i data-lucide="user-plus" class="w-4 h-4"></i>
+                            Daftar & Masuk Sebagai Karyawan
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Kolom Kanan: Informasi Koordinat Zona Absensi -->
+                <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+                    <div class="flex items-center gap-2.5">
+                        <div class="bg-indigo-50 text-indigo-600 p-2 rounded-xl">
+                            <i data-lucide="compass" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-900">Zona Koordinat Kantor Aktif</h3>
+                            <p class="text-[11px] text-slate-500">Perhitungan jarak otomatis via rumus Haversine</p>
+                        </div>
+                    </div>
+
+                    <div id="login-zones-preview" class="space-y-2.5 max-h-64 overflow-y-auto custom-scrollbar pr-1"></div>
+
+                    <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 text-xs text-slate-600 space-y-1.5">
+                        <p class="font-bold text-slate-800 flex items-center gap-1.5">
+                            <i data-lucide="info" class="w-4 h-4 text-indigo-600"></i>
+                            Alur Penggunaan Geo-Fence Absensi
+                        </p>
+                        <p class="leading-relaxed">
+                            Login dan pendaftaran akun dapat dilakukan dari mana saja. Saat di Dashboard Karyawan, pengiriman absensi hanya terbuka bila koordinat GPS Anda berada dalam radius zona aktif (atau gunakan tombol simulasi zona terdekat saat pengujian).
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- 2. DASHBOARD KARYAWAN (ABSENSI HANYA DI KOORDINAT TERTENTU)     -->
+        <!-- ----------------------------------------------------------------- -->
+        <section id="employee-view" class="hidden space-y-6">
+            <!-- Panel Status GPS, Jarak & Simulasi Zona untuk Karyawan -->
+            <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-4">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div class="flex items-start gap-3">
+                        <div id="emp-gps-icon-box" class="p-2.5 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 shrink-0">
+                            <i data-lucide="map-pin" class="w-5 h-5"></i>
+                        </div>
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 id="emp-gps-status-title" class="text-sm font-extrabold text-slate-900">Memeriksa Koordinat GPS...</h3>
+                                <span id="emp-gps-status-pill" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">
+                                    Mengecek
+                                </span>
+                            </div>
+                            <p id="emp-gps-status-desc" class="text-xs text-slate-600">
+                                Menghitung jarak ke zona koordinat kantor yang diizinkan untuk melakukan absensi.
+                            </p>
+                            <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500 pt-0.5">
+                                <span id="emp-current-coords">Koordinat Anda: -</span>
+                                <span id="emp-nearest-zone-info">Zona Terdekat: -</span>
+                                <span id="emp-distance-info">Jarak: -</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Aksi Cek GPS & Simulasi Uji Coba Zona -->
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="refreshGeolocation(true)"
+                            class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 transition flex items-center gap-1.5">
+                            <i data-lucide="radar" class="w-3.5 h-3.5 text-indigo-600"></i>
+                            Cek Ulang GPS
+                        </button>
+                        <button type="button" onclick="employeeSimZone('INSIDE')"
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-2xs transition flex items-center gap-1.5">
+                            <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i>
+                            Gunakan Koordinat Zona Terdekat (Simulasi)
+                        </button>
+                        <button type="button" onclick="employeeSimZone('OUTSIDE')"
+                            class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+                            <i data-lucide="map-pin-off" class="w-3.5 h-3.5"></i>
+                            Simulasi Di Luar Zona
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Daftar Zona Koordinat Diizinkan -->
+                <div class="pt-3 border-t border-slate-100">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                        Titik Koordinat Zona Absensi yang Diizinkan
+                    </p>
+                    <div id="emp-allowed-zones-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+                <!-- Form Absensi & Kamera Selfie -->
+                <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden relative">
+                    <div class="p-5 sm:p-6 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="camera" class="w-5 h-5 text-indigo-600"></i>
+                                Form Absensi Selfie
+                            </h2>
+                            <p class="text-xs text-slate-500 mt-0.5">Aktif saat berada di dalam radius zona koordinat</p>
+                        </div>
+                        <span id="emp-zone-badge" class="text-[11px] font-bold px-2.5 py-1 rounded-full border bg-slate-100 text-slate-600 border-slate-200">
+                            Cek Zona
+                        </span>
+                    </div>
+
+                    <!-- Kartu Peringatan Jika Berada di Luar Titik Koordinat -->
+                    <div id="emp-attendance-locked-card" class="hidden m-5 mb-0 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950 space-y-2">
+                        <div class="flex items-start gap-2.5">
+                            <i data-lucide="lock" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+                            <div class="text-xs space-y-1">
+                                <p class="font-extrabold text-rose-900">Pengiriman Absensi Terkunci (Di Luar Koordinat Zona)</p>
+                                <p id="emp-locked-reason" class="text-rose-800 leading-relaxed">
+                                    Posisi Anda saat ini berada di luar radius titik koordinat yang diizinkan. Anda tetap dapat melihat riwayat dan status GPS, namun absensi tidak dapat dikirim.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="attendance-form" class="p-5 sm:p-6 space-y-4">
+                        <!-- Identitas Otomatis -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Nama Karyawan</span>
+                                <p id="form-emp-name" class="text-xs font-bold text-slate-800 mt-0.5">-</p>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">ID & Divisi</span>
+                                <p id="form-emp-meta" class="text-xs font-semibold text-slate-700 mt-0.5">-</p>
+                            </div>
+                        </div>
+
+                        <!-- Jenis Absen: Masuk, Istirahat, Kembali, Pulang -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-2">Jenis Absensi *</label>
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="absenType" value="Masuk" class="peer sr-only" checked>
+                                    <div class="text-center py-2 px-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-700 peer-checked:border-emerald-500 transition">
+                                        Masuk
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="absenType" value="Istirahat" class="peer sr-only">
+                                    <div class="text-center py-2 px-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 peer-checked:bg-amber-50 peer-checked:text-amber-700 peer-checked:border-amber-500 transition">
+                                        Istirahat
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="absenType" value="Kembali" class="peer sr-only">
+                                    <div class="text-center py-2 px-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 peer-checked:bg-cyan-50 peer-checked:text-cyan-700 peer-checked:border-cyan-500 transition">
+                                        Kembali
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="absenType" value="Pulang" class="peer sr-only">
+                                    <div class="text-center py-2 px-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 peer-checked:bg-blue-50 peer-checked:text-blue-700 peer-checked:border-blue-500 transition">
+                                        Pulang
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Catatan -->
+                        <div>
+                            <label for="absen-notes" class="block text-xs font-bold text-slate-700 mb-1">
+                                Catatan <span class="font-normal text-slate-400">(Opsional)</span>
+                            </label>
+                            <input type="text" id="absen-notes" placeholder="Contoh: Tepat waktu / Jam istirahat / Pulang kerja"
+                                class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <!-- Area Kamera Selfie -->
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label class="block text-xs font-bold text-slate-700">Foto Selfie + Watermark *</label>
+                                <button type="button" id="toggle-upload-btn" class="text-[11px] font-semibold text-indigo-600 hover:underline">
+                                    Upload Foto
+                                </button>
+                            </div>
+
+                            <div class="relative w-full aspect-[4/3] bg-slate-900 rounded-2xl overflow-hidden border border-slate-300 flex items-center justify-center">
+                                <video id="camera-stream" autoplay playsinline muted class="w-full h-full object-cover mirror-video"></video>
+                                <img id="photo-preview" alt="Hasil Selfie" class="hidden w-full h-full object-cover">
+                                <div id="flash-overlay" class="hidden absolute inset-0 bg-white pointer-events-none"></div>
+
+                                <div id="camera-fallback-box" class="hidden absolute inset-0 bg-slate-900/95 p-5 flex flex-col items-center justify-center text-center text-white">
+                                    <i data-lucide="camera-off" class="w-9 h-9 text-slate-400 mb-2"></i>
+                                    <p id="camera-error-msg" class="text-xs font-semibold text-slate-200 mb-1">Kamera tidak aktif</p>
+                                    <p class="text-[11px] text-slate-400 mb-3">Unggah foto selfie dari perangkat Anda.</p>
+                                    <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition flex items-center gap-1.5">
+                                        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                                        Pilih Foto
+                                        <input type="file" id="fallback-file-input" accept="image/*" capture="user" class="hidden">
+                                    </label>
+                                </div>
+
+                                <div id="live-indicator" class="absolute top-3 left-3 bg-black/60 text-white text-[10px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                                    Kamera Langsung
+                                </div>
+                            </div>
+
+                            <div class="mt-2.5 flex gap-2">
+                                <button type="button" id="capture-btn"
+                                    class="flex-1 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2">
+                                    <i data-lucide="aperture" class="w-4 h-4"></i>
+                                    Ambil Selfie
+                                </button>
+                                <button type="button" id="retake-btn"
+                                    class="hidden flex-1 bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2">
+                                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                                    Ulangi Foto
+                                </button>
+                            </div>
+                        </div>
+
+                        <canvas id="watermark-canvas" class="hidden"></canvas>
+
+                        <button type="submit" id="submit-attendance-btn"
+                            class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold py-3 px-4 rounded-xl shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2 text-sm">
+                            <i data-lucide="send" class="w-4 h-4"></i>
+                            Kirim Absensi ke Admin
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Riwayat Pribadi Karyawan -->
+                <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200/90 shadow-sm flex flex-col overflow-hidden">
+                    <div class="p-5 sm:p-6 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="history" class="w-5 h-5 text-indigo-600"></i>
+                                Riwayat Kehadiran Saya
+                            </h2>
+                            <p class="text-xs text-slate-500 mt-0.5">Tersinkronisasi otomatis ke rekapan Admin HRD</p>
+                        </div>
+                        <span id="emp-my-count" class="text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1 rounded-full">
+                            0 Catatan
+                        </span>
+                    </div>
+
+                    <div id="emp-history-list" class="p-5 space-y-3 overflow-y-auto max-h-[680px] custom-scrollbar flex-grow"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- 3. DASHBOARD ADMIN HRD (REKAPAN & PENGATURAN GEO-FENCE)          -->
+        <!-- ----------------------------------------------------------------- -->
+        <section id="admin-view" class="hidden space-y-6">
+            <!-- Navigasi Tab Admin -->
+            <div class="bg-white p-2 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                    <button type="button" id="admin-tab-recap" onclick="switchAdminTab('recap')"
+                        class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-2xs transition flex items-center gap-2">
+                        <i data-lucide="clipboard-check" class="w-4 h-4"></i>
+                        Rekapan & Monitoring
+                    </button>
+                    <button type="button" id="admin-tab-geofence" onclick="switchAdminTab('geofence')"
+                        class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2">
+                        <i data-lucide="map-pin" class="w-4 h-4"></i>
+                        Pengaturan Koordinat (Geo-Fence)
+                    </button>
+                    <button type="button" id="admin-tab-users" onclick="switchAdminTab('users')"
+                        class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                        Akun Karyawan
+                    </button>
+                </div>
+
+                <button type="button" id="export-csv-btn"
+                    class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-2xs transition flex items-center gap-1.5">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    Export Rekap CSV
+                </button>
+            </div>
+
+            <!-- SUB-TAB A: REKAPAN & MONITORING -->
+            <div id="admin-panel-recap" class="space-y-6">
+                <!-- 5 Kartu KPI Hari Ini -->
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                        <p class="text-[11px] font-semibold text-slate-500">Total Tercatat (Hari Ini)</p>
+                        <p id="kpi-total" class="text-2xl font-extrabold text-slate-900 mt-1">0</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                        <p class="text-[11px] font-semibold text-emerald-600">Masuk</p>
+                        <p id="kpi-masuk" class="text-2xl font-extrabold text-emerald-600 mt-1">0</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                        <p class="text-[11px] font-semibold text-blue-600">Pulang</p>
+                        <p id="kpi-pulang" class="text-2xl font-extrabold text-blue-600 mt-1">0</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                        <p class="text-[11px] font-semibold text-amber-600">Istirahat / Kembali</p>
+                        <p id="kpi-izin-sakit" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs col-span-2 sm:col-span-1">
+                        <p class="text-[11px] font-semibold text-violet-600">Belum Absen Masuk</p>
+                        <p id="kpi-belum" class="text-2xl font-extrabold text-violet-600 mt-1">0</p>
+                    </div>
+                </div>
+
+                <!-- Monitoring Status Karyawan Hari Ini -->
+                <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-5">
+                    <h3 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+                        <i data-lucide="activity" class="w-4 h-4 text-indigo-600"></i>
+                        Monitoring Kehadiran Karyawan Hari Ini
+                    </h3>
+                    <div id="admin-monitoring-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+                </div>
+
+                <!-- Tabel Rekapan Kehadiran Semua Karyawan -->
+                <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 bg-slate-50/50 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 class="text-base font-bold text-slate-900">Rekapan Kehadiran Seluruh Karyawan</h3>
+                                <p class="text-xs text-slate-500">Klik foto selfie untuk memperbesar watermark & koordinat GPS</p>
+                            </div>
+                            <span id="recap-count-badge" class="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
+                                0 Data
+                            </span>
+                        </div>
+
+                        <!-- Filter Multi-Kriteria -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                            <input type="text" id="filter-search" placeholder="Cari nama atau ID..."
+                                class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <select id="filter-dept" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <option value="ALL">Semua Divisi</option>
+                            </select>
+                            <select id="filter-type" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <option value="ALL">Semua Jenis Absen</option>
+                                <option value="Masuk">Masuk</option>
+                                <option value="Istirahat">Istirahat</option>
+                                <option value="Kembali">Kembali</option>
+                                <option value="Pulang">Pulang</option>
+                            </select>
+                            <input type="date" id="filter-date"
+                                class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto custom-scrollbar">
+                        <table class="w-full text-left border-collapse min-w-[820px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-3 px-4">Selfie</th>
+                                    <th class="py-3 px-4">Karyawan</th>
+                                    <th class="py-3 px-4">Jenis</th>
+                                    <th class="py-3 px-4">Waktu</th>
+                                    <th class="py-3 px-4">Koordinat & Jarak</th>
+                                    <th class="py-3 px-4">Catatan</th>
+                                    <th class="py-3 px-4 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-recap-tbody" class="divide-y divide-slate-100 text-xs"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUB-TAB B: PENGATURAN KOORDINAT (GEO-FENCE) -->
+            <div id="admin-panel-geofence" class="hidden space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Konfigurasi Simulasi GPS untuk Pengujian -->
+                    <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-5">
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>
+                                Aturan Geo-Fence Absensi
+                            </h3>
+                            <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                                Login dan registrasi terbuka bebas dari lokasi mana saja. Fitur absensi hanya dapat dikirim ketika koordinat GPS berada dalam radius salah satu zona aktif.
+                            </p>
+                        </div>
+
+                        <!-- Mode Simulasi GPS untuk Pengujian -->
+                        <div class="pt-4 border-t border-slate-100 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+                                        <i data-lucide="flask-conical" class="w-4 h-4"></i>
+                                        Mode Simulasi Koordinat (Uji Coba)
+                                    </h4>
+                                    <p class="text-[11px] text-slate-500">Uji kondisi di dalam vs di luar radius tanpa GPS fisik</p>
+                                </div>
+                                <label class="inline-flex items-center cursor-pointer">
+                                    <input type="checkbox" id="sim-gps-toggle" class="sr-only peer">
+                                    <div class="w-10 h-5 bg-slate-200 peer-focus:ring-2 peer-focus:ring-amber-400 rounded-full peer peer-checked:bg-amber-500 after:content-[''] after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all after:translate-x-0.5 peer-checked:after:translate-x-5 flex items-center"></div>
+                                </label>
+                            </div>
+
+                            <div id="sim-controls-box" class="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2.5">
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-amber-900 mb-1">Simulasi Latitude</label>
+                                        <input type="number" step="any" id="sim-lat-input"
+                                            class="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-mono">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-amber-900 mb-1">Simulasi Longitude</label>
+                                        <input type="number" step="any" id="sim-lng-input"
+                                            class="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-mono">
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" onclick="applySimPreset('INSIDE')"
+                                        class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition">
+                                        Set: Di Dalam Zona Aktif
+                                    </button>
+                                    <button type="button" onclick="applySimPreset('OUTSIDE')"
+                                        class="flex-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold py-1.5 px-2.5 rounded-lg transition">
+                                        Set: Di Luar Zona (~2 km)
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tambah & Kelola Titik Koordinat Kantor -->
+                    <div class="lg:col-span-7 space-y-5">
+                        <form id="add-zone-form" class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                        <i data-lucide="map-pin-plus" class="w-5 h-5 text-indigo-600"></i>
+                                        Tambah Zona Koordinat Kantor
+                                    </h3>
+                                    <p class="text-xs text-slate-500 mt-0.5">Tambahkan satu atau beberapa lokasi kantor/cabang yang diizinkan</p>
+                                </div>
+                                <button type="button" id="fill-current-coords-btn"
+                                    class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+                                    <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                                    Ambil Koordinat GPS Saya
+                                </button>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div>
+                                    <label for="zone-name-input" class="block text-xs font-bold text-slate-700 mb-1">Nama Lokasi Kantor *</label>
+                                    <input type="text" id="zone-name-input" required placeholder="Contoh: Kantor Pusat Sudirman"
+                                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+                                <div>
+                                    <label for="zone-radius-input" class="block text-xs font-bold text-slate-700 mb-1">Radius Maksimal (Meter) *</label>
+                                    <div class="flex gap-2">
+                                        <input type="number" id="zone-radius-input" required min="10" max="50000" value="100"
+                                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    </div>
+                                    <div class="flex gap-1.5 mt-1.5">
+                                        <button type="button" onclick="setRadiusPreset(50)" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">50m</button>
+                                        <button type="button" onclick="setRadiusPreset(100)" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">100m</button>
+                                        <button type="button" onclick="setRadiusPreset(200)" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">200m</button>
+                                        <button type="button" onclick="setRadiusPreset(500)" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">500m</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div>
+                                    <label for="zone-lat-input" class="block text-xs font-bold text-slate-700 mb-1">Latitude *</label>
+                                    <input type="number" step="any" id="zone-lat-input" required placeholder="-6.208763"
+                                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+                                <div>
+                                    <label for="zone-lng-input" class="block text-xs font-bold text-slate-700 mb-1">Longitude *</label>
+                                    <input type="number" step="any" id="zone-lng-input" required placeholder="106.845599"
+                                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+                            </div>
+
+                            <button type="submit"
+                                class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2 text-xs sm:text-sm">
+                                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                                Simpan Zona Koordinat Baru
+                            </button>
+                        </form>
+
+                        <!-- Daftar Zona Tersimpan -->
+                        <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6">
+                            <h4 class="text-sm font-bold text-slate-900 mb-3">Daftar Titik Koordinat Terdaftar</h4>
+                            <div id="admin-zones-list" class="space-y-3"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUB-TAB C: MANAJEMEN AKUN KARYAWAN -->
+            <div id="admin-panel-users" class="hidden bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Daftar Akun Terdaftar</h3>
+                        <p class="text-xs text-slate-500">Akun karyawan baru yang mendaftar otomatis muncul di sini</p>
+                    </div>
+                    <span id="users-count-badge" class="text-xs font-bold bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full">0 Akun</span>
+                </div>
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="w-full text-left border-collapse min-w-[600px]">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <th class="py-3 px-4">ID Akun</th>
+                                <th class="py-3 px-4">Nama Lengkap</th>
+                                <th class="py-3 px-4">Divisi</th>
+                                <th class="py-3 px-4">Email</th>
+                                <th class="py-3 px-4">Role</th>
+                                <th class="py-3 px-4 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-users-tbody" class="divide-y divide-slate-100 text-xs"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL ZOOM FOTO SELFIE                                                -->
+    <!-- ===================================================================== -->
+    <div id="photo-modal" class="fixed inset-0 z-[70] hidden bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                    <h3 id="modal-title" class="font-bold text-slate-900 text-sm">Foto Selfie Absensi</h3>
+                    <p id="modal-subtitle" class="text-xs text-slate-500"></p>
+                </div>
+                <button type="button" id="close-photo-modal" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 bg-slate-950 flex items-center justify-center">
+                <img id="modal-img" src="" alt="Selfie Full" class="max-h-[70vh] w-auto rounded-xl object-contain">
+            </div>
+            <div class="px-5 py-3 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
+                <span id="modal-note" class="truncate max-w-[75%]"></span>
+                <a id="modal-download" href="#" download="selfie-absensi.jpg" class="text-indigo-600 hover:underline font-bold flex items-center gap-1">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i> Unduh
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =====================================================================
+        // 1. KONFIGURASI & STORAGE KEYS
+        // =====================================================================
+        const KEYS = {
+            USERS: 'absensiku_pro_users_v2',
+            SESSION: 'absensiku_pro_session_v2',
+            RECORDS: 'absensiku_pro_records_v2',
+            GEOFENCE: 'absensiku_pro_geofence_v2'
+        };
+
+        // Lokasi default: Monas / Pusat Jakarta (dapat langsung diubah atau ditambah di Panel Admin)
+        const DEFAULT_GEOFENCE = {
+            mode: 'STRICT_APP_LOCK', // 'STRICT_APP_LOCK' | 'ATTENDANCE_ONLY_LOCK'
+            allowAdminOutside: true,
+            simulation: {
+                enabled: false,
+                lat: -6.175392,
+                lng: 106.827153
+            },
+            zones: [
+                {
+                    id: 'ZONE-JKT-01',
+                    name: 'Kantor Pusat Jakarta',
+                    lat: -6.175392,
+                    lng: 106.827153,
+                    radiusMeters: 200,
+                    active: true
+                },
+                {
+                    id: 'ZONE-BDG-02',
+                    name: 'Kantor Cabang Bandung',
+                    lat: -6.914744,
+                    lng: 107.609810,
+                    radiusMeters: 200,
+                    active: false
+                }
+            ]
+        };
+
+        const DEFAULT_USERS = [
+            {
+                id: 'ADMIN001',
+                name: 'Siti Rahma (HRD)',
+                email: 'hr@absensiku.id',
+                department: 'Human Resources',
+                role: 'ADMIN',
+                password: btoa('admin123')
+            },
+            {
+                id: 'EMP001',
+                name: 'Budi Santoso',
+                email: 'budi@absensiku.id',
+                department: 'IT Engineering',
+                role: 'EMPLOYEE',
+                password: btoa('123456')
+            },
+            {
+                id: 'EMP002',
+                name: 'Sari Wulandari',
+                email: 'sari@absensiku.id',
+                department: 'Marketing',
+                role: 'EMPLOYEE',
+                password: btoa('123456')
+            },
+            {
+                id: 'EMP003',
+                name: 'Raka Pratama',
+                email: 'raka@absensiku.id',
+                department: 'Operations',
+                role: 'EMPLOYEE',
+                password: btoa('123456')
+            }
+        ];
+
+        let users = [];
+        let currentUser = null;
+        let attendanceRecords = [];
+        let geofenceConfig = null;
+
+        // Status GPS & Geo-Fence Real-Time
+        let gpsState = {
+            status: 'CHECKING', // 'CHECKING' | 'READY' | 'ERROR' | 'UNSUPPORTED'
+            lat: null,
+            lng: null,
+            accuracy: null,
+            errorMessage: '',
+            isSimulated: false,
+            isInsideZone: false,
+            nearestZone: null,
+            distanceMeters: null
+        };
+
+        // Kamera State
+        let cameraStream = null;
+        let capturedSelfieDataUrl = null;
+        let isUploadFallback = false;
+
+        // =====================================================================
+        // 2. UTILITAS WAKTU, TOAST & HAVERSINE GEO-FENCE
+        // =====================================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const palette = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            const icons = {
+                success: 'check-circle-2',
+                error: 'alert-octagon',
+                warning: 'alert-triangle',
+                info: 'info'
+            };
+            el.className = `${palette[type] || palette.info} pointer-events-auto px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5 text-xs font-semibold transition-all duration-300 translate-y-2 opacity-0`;
+            el.innerHTML = `<i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i><span>${escapeHTML(message)}</span>`;
+            container.appendChild(el);
+            lucide.createIcons({ root: el });
+            requestAnimationFrame(() => el.classList.remove('translate-y-2', 'opacity-0'));
+            setTimeout(() => {
+                el.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => el.remove(), 300);
+            }, 3400);
+        }
+
+        function escapeHTML(str = '') {
+            return String(str).replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[tag] || tag));
+        }
+
+        function formatIndonesiaDateTime(date = new Date()) {
+            const dateStr = date.toLocaleDateString('id-ID', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+            });
+            const isoDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+            const timeStr = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')} WIB`;
+            return { dateStr, isoDate, timeStr };
+        }
+
+        function updateClock() {
+            const { dateStr, timeStr } = formatIndonesiaDateTime(new Date());
+            const dateEl = document.getElementById('live-date');
+            const clockEl = document.getElementById('live-clock');
+            if (dateEl) dateEl.textContent = dateStr;
+            if (clockEl) clockEl.textContent = timeStr;
+        }
+
+        /**
+         * Formula Haversine untuk menghitung jarak permukaan bumi antara 2 titik koordinat (dalam meter).
+         */
+        function calculateHaversineMeters(lat1, lon1, lat2, lon2) {
+            const R = 6371000; // Radius rata-rata bumi dalam meter
+            const toRad = deg => (deg * Math.PI) / 180;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lon2 - lon1);
+            const a =
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        /**
+         * Mengevaluasi posisi koordinat saat ini terhadap seluruh zona Geo-Fence aktif.
+         */
+        function evaluateGeoFence() {
+            const activeZones = (geofenceConfig?.zones || []).filter(z => z.active);
+
+            if (gpsState.status !== 'READY' || gpsState.lat === null || gpsState.lng === null) {
+                gpsState.isInsideZone = false;
+                gpsState.nearestZone = activeZones[0] || null;
+                gpsState.distanceMeters = null;
+                return;
+            }
+
+            if (activeZones.length === 0) {
+                gpsState.isInsideZone = false;
+                gpsState.nearestZone = null;
+                gpsState.distanceMeters = null;
+                return;
+            }
+
+            let nearest = null;
+            let minDist = Infinity;
+            let matchedZone = null;
+
+            for (const zone of activeZones) {
+                const dist = calculateHaversineMeters(gpsState.lat, gpsState.lng, Number(zone.lat), Number(zone.lng));
+                if (dist < minDist) {
+                    minDist = dist;
+                    nearest = zone;
+                }
+                // Toleransi kecil akurasi GPS (maksimal 25m) agar perangkat indoor tidak terlalu sering false-negative
+                const effectiveRadius = Number(zone.radiusMeters) + Math.min(Number(gpsState.accuracy || 0), 25);
+                if (dist <= effectiveRadius && !matchedZone) {
+                    matchedZone = zone;
+                }
+            }
+
+            gpsState.nearestZone = matchedZone || nearest;
+            gpsState.distanceMeters = Math.round(minDist);
+            gpsState.isInsideZone = Boolean(matchedZone);
+        }
+
+        // =====================================================================
+        // 3. PENYIMPANAN DATA & SINKRONISASI ANTAR TAB
+        // =====================================================================
+        function loadAllData() {
+            try {
+                const rawUsers = localStorage.getItem(KEYS.USERS);
+                users = rawUsers ? JSON.parse(rawUsers) : [...DEFAULT_USERS];
+                if (!rawUsers) localStorage.setItem(KEYS.USERS, JSON.stringify(users));
+            } catch {
+                users = [...DEFAULT_USERS];
+            }
+
+            try {
+                const rawGeo = localStorage.getItem(KEYS.GEOFENCE);
+                geofenceConfig = rawGeo ? { ...DEFAULT_GEOFENCE, ...JSON.parse(rawGeo) } : structuredClone(DEFAULT_GEOFENCE);
+                if (!geofenceConfig.simulation) geofenceConfig.simulation = structuredClone(DEFAULT_GEOFENCE.simulation);
+                if (!Array.isArray(geofenceConfig.zones)) geofenceConfig.zones = structuredClone(DEFAULT_GEOFENCE.zones);
+            } catch {
+                geofenceConfig = structuredClone(DEFAULT_GEOFENCE);
+            }
+
+            try {
+                const rawRecords = localStorage.getItem(KEYS.RECORDS);
+                attendanceRecords = rawRecords ? JSON.parse(rawRecords) : [];
+            } catch {
+                attendanceRecords = [];
+            }
+
+            try {
+                const sessionId = localStorage.getItem(KEYS.SESSION);
+                if (sessionId) {
+                    currentUser = users.find(u => u.id === sessionId) || null;
+                }
+            } catch {
+                currentUser = null;
+            }
+        }
+
+        function saveUsers() {
+            localStorage.setItem(KEYS.USERS, JSON.stringify(users));
+        }
+
+        function saveRecords() {
+            try {
+                localStorage.setItem(KEYS.RECORDS, JSON.stringify(attendanceRecords));
+                return true;
+            } catch {
+                showToast('Penyimpanan browser penuh! Export CSV atau hapus data lama.', 'error');
+                return false;
+            }
+        }
+
+        function saveGeofenceConfig() {
+            localStorage.setItem(KEYS.GEOFENCE, JSON.stringify(geofenceConfig));
+            evaluateGeoFence();
+            renderAllGeoFenceUI();
+        }
+
+        // Sinkronisasi real-time antar tab browser
+        window.addEventListener('storage', (e) => {
+            if (e.key === KEYS.RECORDS || e.key === KEYS.USERS || e.key === KEYS.GEOFENCE) {
+                loadAllData();
+                evaluateGeoFence();
+                renderAllGeoFenceUI();
+                if (currentUser) {
+                    const refreshedUser = users.find(u => u.id === currentUser.id);
+                    if (refreshedUser) {
+                        currentUser = refreshedUser;
+                    } else {
+                        logoutUser(false);
+                        return;
+                    }
+                    if (currentUser.role === 'ADMIN') {
+                        renderAdminDashboard();
+                    } else {
+                        renderEmployeeHistory();
+                    }
+                }
+            }
+        });
+
+        // =====================================================================
+        // 4. GEOLOKASI & PENERAPAN ATURAN GEO-FENCE
+        // =====================================================================
+        function refreshGeolocation(showFeedback = false) {
+            if (geofenceConfig?.simulation?.enabled) {
+                gpsState = {
+                    status: 'READY',
+                    lat: Number(geofenceConfig.simulation.lat),
+                    lng: Number(geofenceConfig.simulation.lng),
+                    accuracy: 10,
+                    errorMessage: '',
+                    isSimulated: true,
+                    isInsideZone: false,
+                    nearestZone: null,
+                    distanceMeters: null
+                };
+                evaluateGeoFence();
+                renderAllGeoFenceUI();
+                if (showFeedback) showToast('Koordinat simulasi diperbarui.', 'info');
+                return;
+            }
+
+            if (!('geolocation' in navigator)) {
+                gpsState.status = 'UNSUPPORTED';
+                gpsState.errorMessage = 'Perangkat/browser tidak mendukung Geolocation GPS.';
+                evaluateGeoFence();
+                renderAllGeoFenceUI();
+                return;
+            }
+
+            gpsState.status = 'CHECKING';
+            renderAllGeoFenceUI();
+
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    gpsState = {
+                        status: 'READY',
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude,
+                        accuracy: Math.round(pos.coords.accuracy || 0),
+                        errorMessage: '',
+                        isSimulated: false,
+                        isInsideZone: false,
+                        nearestZone: null,
+                        distanceMeters: null
+                    };
+                    evaluateGeoFence();
+                    renderAllGeoFenceUI();
+                    if (showFeedback) {
+                        showToast(
+                            gpsState.isInsideZone
+                                ? `Lokasi valid di dalam radius ${gpsState.nearestZone?.name || 'kantor'}.`
+                                : `Lokasi terdeteksi di luar radius zona kantor (${gpsState.distanceMeters ?? '-'} m).`,
+                            gpsState.isInsideZone ? 'success' : 'warning'
+                        );
+                    }
+                },
+                (err) => {
+                    gpsState.status = 'ERROR';
+                    gpsState.lat = null;
+                    gpsState.lng = null;
+                    gpsState.accuracy = null;
+                    gpsState.isInsideZone = false;
+                    gpsState.errorMessage =
+                        err.code === 1
+                            ? 'Izin akses lokasi (GPS) ditolak oleh browser.'
+                            : err.code === 2
+                                ? 'Sinyal GPS tidak tersedia saat ini.'
+                                : 'Waktu deteksi lokasi GPS habis (timeout).';
+                    evaluateGeoFence();
+                    renderAllGeoFenceUI();
+                    if (showFeedback) showToast(gpsState.errorMessage, 'error');
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+            );
+        }
+
+        function isAdminBypassActive() {
+            // Login & navigasi bebas dari mana saja; geo-fence berlaku khusus untuk absensi
+            return false;
+        }
+
+        window.employeeSimZone = function(targetMode) {
+            const activeZone = geofenceConfig.zones.find(z => z.active) || geofenceConfig.zones[0];
+            if (!activeZone) {
+                showToast('Belum ada zona koordinat aktif.', 'warning');
+                return;
+            }
+            if (targetMode === 'INSIDE') {
+                geofenceConfig.simulation.lat = Number(activeZone.lat);
+                geofenceConfig.simulation.lng = Number(activeZone.lng);
+                geofenceConfig.simulation.enabled = true;
+                saveGeofenceConfig();
+                if (currentUser?.role === 'ADMIN') renderGeoFenceSettingsUI();
+                refreshGeolocation(false);
+                showToast(`Simulasi: posisi diset ke dalam zona "${activeZone.name}".`, 'success');
+            } else {
+                geofenceConfig.simulation.lat = Number((Number(activeZone.lat) + 0.018).toFixed(6));
+                geofenceConfig.simulation.lng = Number((Number(activeZone.lng) + 0.018).toFixed(6));
+                geofenceConfig.simulation.enabled = true;
+                saveGeofenceConfig();
+                if (currentUser?.role === 'ADMIN') renderGeoFenceSettingsUI();
+                refreshGeolocation(false);
+                showToast('Simulasi: posisi dipindahkan ke luar radius zona (~2 km).', 'warning');
+            }
+        };
+
+        function renderAllGeoFenceUI() {
+            const simBadge = document.getElementById('sim-header-badge');
+            if (simBadge) {
+                simBadge.classList.toggle('hidden', !gpsState.isSimulated);
+            }
+
+            // 1. Header Status Pill
+            const hBtn = document.getElementById('header-geofence-btn');
+            const hDot = document.getElementById('header-geofence-dot');
+            const hText = document.getElementById('header-geofence-text');
+
+            if (gpsState.status === 'CHECKING') {
+                hBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold bg-amber-50 border-amber-200 text-amber-800';
+                hDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                hText.textContent = 'Mengecek GPS...';
+            } else if (gpsState.isInsideZone) {
+                hBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold bg-emerald-50 border-emerald-200 text-emerald-800';
+                hDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                hText.textContent = `Absen Diizinkan (${gpsState.distanceMeters}m)`;
+            } else {
+                hBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold bg-rose-50 border-rose-200 text-rose-800';
+                hDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                hText.textContent = gpsState.status === 'READY' && gpsState.distanceMeters !== null
+                    ? `Luar Zona Absen (${gpsState.distanceMeters}m)`
+                    : 'Luar Zona Absen';
+            }
+
+            // Preview daftar zona di halaman login
+            const loginZonesPreview = document.getElementById('login-zones-preview');
+            if (loginZonesPreview) {
+                const activeZones = geofenceConfig.zones.filter(z => z.active);
+                loginZonesPreview.innerHTML = activeZones.length
+                    ? activeZones.map(z => `
+                        <div class="p-3 rounded-2xl border border-slate-200/90 bg-slate-50/70 flex items-center justify-between gap-2">
+                            <div>
+                                <p class="text-xs font-bold text-slate-800">${escapeHTML(z.name)}</p>
+                                <p class="text-[11px] font-mono text-slate-500">${Number(z.lat).toFixed(6)}, ${Number(z.lng).toFixed(6)}</p>
+                            </div>
+                            <span class="text-[11px] font-bold bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded-lg shrink-0">
+                                Radius ${z.radiusMeters}m
+                            </span>
+                        </div>
+                    `).join('')
+                    : `<p class="text-xs text-rose-600 font-medium">Belum ada zona koordinat aktif.</p>`;
+            }
+
+            // 2. Panel GPS & Daftar Zona pada Dashboard Karyawan
+            const gpsIconBox = document.getElementById('emp-gps-icon-box');
+            const gpsTitle = document.getElementById('emp-gps-status-title');
+            const gpsPill = document.getElementById('emp-gps-status-pill');
+            const gpsDesc = document.getElementById('emp-gps-status-desc');
+            const coordsSpan = document.getElementById('emp-current-coords');
+            const nearestSpan = document.getElementById('emp-nearest-zone-info');
+            const distSpan = document.getElementById('emp-distance-info');
+            const allowedZonesEl = document.getElementById('emp-allowed-zones-list');
+
+            if (coordsSpan) {
+                coordsSpan.textContent = gpsState.lat !== null
+                    ? `Koordinat Anda: ${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}`
+                    : 'Koordinat Anda: Tidak tersedia';
+            }
+            if (nearestSpan) {
+                nearestSpan.textContent = gpsState.nearestZone
+                    ? `Zona Terdekat: ${gpsState.nearestZone.name} (Rad ${gpsState.nearestZone.radiusMeters}m)`
+                    : 'Zona Terdekat: -';
+            }
+            if (distSpan) {
+                distSpan.textContent = gpsState.distanceMeters !== null
+                    ? `Jarak: ${gpsState.distanceMeters} meter`
+                    : 'Jarak: -';
+            }
+
+            if (gpsState.isInsideZone) {
+                if (gpsIconBox) gpsIconBox.className = 'p-2.5 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 shrink-0';
+                if (gpsTitle) gpsTitle.textContent = `Di Dalam Zona Koordinat: ${gpsState.nearestZone?.name || 'Kantor'}`;
+                if (gpsPill) {
+                    gpsPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200';
+                    gpsPill.textContent = 'DALAM ZONA • ABSEN AKTIF';
+                }
+                if (gpsDesc) gpsDesc.textContent = `Jarak Anda ${gpsState.distanceMeters}m dari titik pusat zona (batas radius ${gpsState.nearestZone?.radiusMeters}m). Anda dapat mengirim absensi selfie.`;
+            } else {
+                if (gpsIconBox) gpsIconBox.className = 'p-2.5 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 shrink-0';
+                if (gpsTitle) gpsTitle.textContent = 'Di Luar Titik Koordinat Zona Absensi';
+                if (gpsPill) {
+                    gpsPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200';
+                    gpsPill.textContent = 'LUAR ZONA • ABSEN TERKUNCI';
+                }
+                if (gpsDesc) {
+                    gpsDesc.textContent = gpsState.status === 'READY' && gpsState.nearestZone
+                        ? `Jarak Anda ${gpsState.distanceMeters}m dari ${gpsState.nearestZone.name} (maksimal ${gpsState.nearestZone.radiusMeters}m). Masuk ke dalam radius zona atau gunakan tombol simulasi untuk menguji.`
+                        : (gpsState.errorMessage || 'Koordinat belum berada di dalam radius zona aktif.');
+                }
+            }
+
+            if (allowedZonesEl) {
+                const activeZones = geofenceConfig.zones.filter(z => z.active);
+                allowedZonesEl.innerHTML = activeZones.map(z => {
+                    const d = (gpsState.lat !== null && gpsState.lng !== null)
+                        ? Math.round(calculateHaversineMeters(gpsState.lat, gpsState.lng, Number(z.lat), Number(z.lng)))
+                        : null;
+                    const inThis = d !== null && d <= Number(z.radiusMeters);
+                    return `
+                        <div class="p-3 rounded-2xl border ${inThis ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-slate-50/60'} flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-slate-900 truncate">${escapeHTML(z.name)}</p>
+                                <p class="text-[11px] font-mono text-slate-500 truncate">${Number(z.lat).toFixed(6)}, ${Number(z.lng).toFixed(6)}</p>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${inThis ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200/80 text-slate-700'}">
+                                    ${d !== null ? `${d}m / ${z.radiusMeters}m` : `Rad ${z.radiusMeters}m`}
+                                </span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 3. Kunci Form & Tombol Absensi Jika di Luar Zona
+            const lockedCard = document.getElementById('emp-attendance-locked-card');
+            const lockedReason = document.getElementById('emp-locked-reason');
+            const empZoneBadge = document.getElementById('emp-zone-badge');
+            const submitBtn = document.getElementById('submit-attendance-btn');
+            const capBtn = document.getElementById('capture-btn');
+
+            if (gpsState.isInsideZone) {
+                if (lockedCard) lockedCard.classList.add('hidden');
+                if (empZoneBadge) {
+                    empZoneBadge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200';
+                    empZoneBadge.textContent = `Dalam Zona (${gpsState.distanceMeters}m)`;
+                }
+                if (submitBtn) submitBtn.disabled = false;
+                if (capBtn) capBtn.disabled = false;
+            } else {
+                if (lockedCard) lockedCard.classList.remove('hidden');
+                if (lockedReason) {
+                    lockedReason.textContent = gpsState.status === 'READY' && gpsState.nearestZone
+                        ? `Jarak Anda ${gpsState.distanceMeters}m dari ${gpsState.nearestZone.name} (batas radius ${gpsState.nearestZone.radiusMeters}m). Absensi hanya bisa dilakukan di dalam titik koordinat zona yang diizinkan.`
+                        : 'Koordinat lokasi belum memenuhi radius zona absensi. Aktifkan GPS atau klik "Gunakan Koordinat Zona Terdekat (Simulasi)".';
+                }
+                if (empZoneBadge) {
+                    empZoneBadge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full border bg-rose-50 text-rose-700 border-rose-200';
+                    empZoneBadge.textContent = 'Terkunci';
+                }
+                if (submitBtn) submitBtn.disabled = true;
+                if (capBtn) capBtn.disabled = true;
+            }
+
+            // Overlay kunci aplikasi penuh dinonaktifkan agar login & akses dashboard bebas dari mana saja
+            const lockOverlay = document.getElementById('geofence-lock-overlay');
+            if (lockOverlay) lockOverlay.classList.add('hidden');
+        }
+
+        function renderAllGeoFenceUI() {
+            const simBadge = document.getElementById('sim-header-badge');
+            if (simBadge) {
+                simBadge.classList.toggle('hidden', !gpsState.isSimulated);
+            }
+
+            // 1. Header Status Pill
+            const hBtn = document.getElementById('header-geofence-btn');
+            const hDot = document.getElementById('header-geofence-dot');
+            const hText = document.getElementById('header-geofence-text');
+
+            if (gpsState.status === 'CHECKING') {
+                hBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold bg-amber-50 border-amber-200 text-amber-800';
+                hDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                hText.textContent = 'Mengecek GPS...';
+            } else if (gpsState.isInsideZone) {
+                hBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold bg-emerald-50 border-emerald-200 text-emerald-800';
+                hDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                hText.textContent = `Dalam Zona (${gpsState.distanceMeters}m)`;
+            } else {
+                hBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold bg-rose-50 border-rose-200 text-rose-800';
+                hDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                hText.textContent = gpsState.status === 'READY' && gpsState.distanceMeters !== null
+                    ? `Luar Zona (${gpsState.distanceMeters}m)`
+                    : 'GPS Belum Valid';
+            }
+
+            // 2. Banner di Halaman Login
+            const authBanner = document.getElementById('auth-geofence-banner');
+            const authTitle = document.getElementById('auth-geofence-title');
+            const authDetail = document.getElementById('auth-geofence-detail');
+
+            if (gpsState.isInsideZone) {
+                authBanner.className = 'mb-5 p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50 border-emerald-200 text-emerald-950';
+                authTitle.textContent = `Terverifikasi di Dalam Zona: ${gpsState.nearestZone?.name}`;
+                authDetail.textContent = `Jarak Anda ${gpsState.distanceMeters}m dari batas radius ${gpsState.nearestZone?.radiusMeters}m (${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}).`;
+            } else {
+                authBanner.className = 'mb-5 p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50 border-rose-200 text-rose-950';
+                authTitle.textContent = gpsState.status === 'READY'
+                    ? `Posisi di Luar Radius Zona (${gpsState.distanceMeters ?? '-'}m)`
+                    : (gpsState.errorMessage || 'Menunggu Lokasi GPS Aktif');
+                authDetail.textContent = geofenceConfig.mode === 'STRICT_APP_LOCK'
+                    ? 'Mode Ketat aktif: aplikasi dikunci apabila berada di luar koordinat zona yang diizinkan.'
+                    : 'Mode Kunci Absensi aktif: proses absensi hanya bisa dilakukan di dalam radius zona kantor.';
+            }
+
+            // Preview daftar zona di halaman login
+            const loginZonesPreview = document.getElementById('login-zones-preview');
+            if (loginZonesPreview) {
+                const activeZones = geofenceConfig.zones.filter(z => z.active);
+                loginZonesPreview.innerHTML = activeZones.length
+                    ? activeZones.map(z => `
+                        <div class="p-3 rounded-2xl border border-slate-200/90 bg-slate-50/70 flex items-center justify-between gap-2">
+                            <div>
+                                <p class="text-xs font-bold text-slate-800">${escapeHTML(z.name)}</p>
+                                <p class="text-[11px] font-mono text-slate-500">${Number(z.lat).toFixed(6)}, ${Number(z.lng).toFixed(6)}</p>
+                            </div>
+                            <span class="text-[11px] font-bold bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded-lg shrink-0">
+                                Radius ${z.radiusMeters}m
+                            </span>
+                        </div>
+                    `).join('')
+                    : `<p class="text-xs text-rose-600 font-medium">Belum ada zona koordinat aktif.</p>`;
+            }
+
+            // 3. Peringatan & Kunci Form pada Dashboard Karyawan
+            const empWarn = document.getElementById('emp-geofence-warning');
+            const empWarnText = document.getElementById('emp-geofence-warning-text');
+            const empZoneBadge = document.getElementById('emp-zone-badge');
+            const submitBtn = document.getElementById('submit-attendance-btn');
+
+            if (gpsState.isInsideZone) {
+                empWarn.classList.add('hidden');
+                empZoneBadge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200';
+                empZoneBadge.textContent = `Zona Valid (${gpsState.distanceMeters}m)`;
+                if (submitBtn) submitBtn.disabled = false;
+            } else {
+                empWarn.classList.remove('hidden');
+                empWarnText.textContent = gpsState.status === 'READY'
+                    ? `Jarak Anda saat ini ${gpsState.distanceMeters}m dari ${gpsState.nearestZone?.name || 'kantor'} (maksimal radius ${gpsState.nearestZone?.radiusMeters || '-'}m).`
+                    : (gpsState.errorMessage || 'Koordinat GPS belum terverifikasi di dalam radius kantor.');
+                empZoneBadge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full border bg-rose-50 text-rose-700 border-rose-200';
+                empZoneBadge.textContent = 'Luar Zona';
+                if (submitBtn) submitBtn.disabled = true;
+            }
+
+            // 4. Overlay Kunci Geo-Fence (Mode Ketat)
+            const lockOverlay = document.getElementById('geofence-lock-overlay');
+            const shouldLockApp =
+                geofenceConfig.mode === 'STRICT_APP_LOCK' &&
+                !gpsState.isInsideZone &&
+                !isAdminBypassActive();
+
+            if (shouldLockApp) {
+                document.getElementById('lock-user-coords').textContent =
+                    gpsState.lat !== null ? `${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}` : 'Tidak tersedia';
+                document.getElementById('lock-user-accuracy').textContent =
+                    gpsState.accuracy !== null ? `± ${gpsState.accuracy} meter` : '-';
+                document.getElementById('lock-nearest-zone').textContent =
+                    gpsState.nearestZone ? `${gpsState.nearestZone.name} (Radius ${gpsState.nearestZone.radiusMeters}m)` : 'Tidak ada zona aktif';
+                document.getElementById('lock-distance-summary').textContent =
+                    gpsState.distanceMeters !== null && gpsState.nearestZone
+                        ? `${gpsState.distanceMeters} m / Maks ${gpsState.nearestZone.radiusMeters} m`
+                        : (gpsState.errorMessage || 'GPS belum terdeteksi');
+
+                document.getElementById('lock-zones-list').innerHTML = geofenceConfig.zones
+                    .filter(z => z.active)
+                    .map(z => `
+                        <div class="flex items-center justify-between text-xs bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
+                            <span class="font-semibold text-slate-800">${escapeHTML(z.name)}</span>
+                            <span class="font-mono text-[11px] text-slate-500">${Number(z.lat).toFixed(5)}, ${Number(z.lng).toFixed(5)} • ${z.radiusMeters}m</span>
+                        </div>
+                    `).join('');
+
+                const adminBypassBtn = document.getElementById('lock-admin-bypass-btn');
+                adminBypassBtn.classList.toggle('hidden', !(currentUser && currentUser.role === 'ADMIN'));
+
+                lockOverlay.classList.remove('hidden');
+                lucide.createIcons({ root: lockOverlay });
+            } else {
+                lockOverlay.classList.add('hidden');
+            }
+        }
+
+        // =====================================================================
+        // 5. AUTENTIKASI (LOGIN, LOGIN CEPAT, REGISTRASI, LOGOUT)
+        // =====================================================================
+        const tabLoginBtn = document.getElementById('tab-login-btn');
+        const tabRegisterBtn = document.getElementById('tab-register-btn');
+        const loginForm = document.getElementById('login-form');
+        const registerForm = document.getElementById('register-form');
+
+        tabLoginBtn.addEventListener('click', () => {
+            tabLoginBtn.className = 'py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-bold bg-white text-indigo-600 shadow-2xs border border-slate-200/70 transition';
+            tabRegisterBtn.className = 'py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition';
+            loginForm.classList.remove('hidden');
+            registerForm.classList.add('hidden');
+        });
+
+        tabRegisterBtn.addEventListener('click', () => {
+            tabRegisterBtn.className = 'py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-bold bg-white text-indigo-600 shadow-2xs border border-slate-200/70 transition';
+            tabLoginBtn.className = 'py-2.5 px-4 rounded-2xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition';
+            registerForm.classList.remove('hidden');
+            loginForm.classList.add('hidden');
+        });
+
+        function completeLogin(user) {
+            currentUser = user;
+            localStorage.setItem(KEYS.SESSION, user.id);
+            updateRouteView();
+            showToast(`Selamat datang, ${user.name}!`, 'success');
+        }
+
+        window.quickDemoLogin = function(userId) {
+            const found = users.find(u => u.id === userId);
+            if (!found) {
+                showToast('Akun demo tidak ditemukan.', 'error');
+                return;
+            }
+            completeLogin(found);
+        };
+
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const identifier = document.getElementById('login-identifier').value.trim().toLowerCase();
+            const password = document.getElementById('login-password').value;
+
+            const user = users.find(
+                u => (u.id.toLowerCase() === identifier || u.email.toLowerCase() === identifier) &&
+                     u.password === btoa(password)
+            );
+
+            if (!user) {
+                showToast('ID/Email atau kata sandi tidak valid.', 'error');
+                return;
+            }
+            completeLogin(user);
+            loginForm.reset();
+        });
+
+        registerForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = document.getElementById('reg-name').value.trim();
+            const empId = document.getElementById('reg-emp-id').value.trim().toUpperCase();
+            const email = document.getElementById('reg-email').value.trim().toLowerCase();
+            const department = document.getElementById('reg-dept').value.trim();
+            const password = document.getElementById('reg-password').value;
+
+            if (users.some(u => u.id.toUpperCase() === empId || u.email.toLowerCase() === email)) {
+                showToast('ID Karyawan atau Email sudah terdaftar.', 'warning');
+                return;
+            }
+
+            const newUser = {
+                id: empId,
+                name,
+                email,
+                department,
+                role: 'EMPLOYEE',
+                password: btoa(password)
+            };
+
+            users.push(newUser);
+            saveUsers();
+            registerForm.reset();
+            completeLogin(newUser);
+        });
+
+        function logoutUser(notify = true) {
+            currentUser = null;
+            localStorage.removeItem(KEYS.SESSION);
+            stopCamera();
+            updateRouteView();
+            if (notify) showToast('Anda telah keluar dari sesi.', 'info');
+        }
+
+        document.getElementById('logout-btn').addEventListener('click', () => logoutUser(true));
+
+        function updateRouteView() {
+            const authView = document.getElementById('auth-view');
+            const empView = document.getElementById('employee-view');
+            const adminView = document.getElementById('admin-view');
+            const sessionBar = document.getElementById('user-session-bar');
+
+            renderAllGeoFenceUI();
+
+            if (!currentUser) {
+                authView.classList.remove('hidden');
+                empView.classList.add('hidden');
+                adminView.classList.add('hidden');
+                sessionBar.classList.add('hidden');
+                stopCamera();
+                return;
+            }
+
+            sessionBar.classList.remove('hidden');
+            sessionBar.classList.add('flex');
+            document.getElementById('session-user-name').textContent = currentUser.name;
+            document.getElementById('session-user-role').textContent =
+                currentUser.role === 'ADMIN' ? 'Admin HRD' : `${currentUser.id} • ${currentUser.department}`;
+
+            authView.classList.add('hidden');
+
+            if (currentUser.role === 'ADMIN') {
+                empView.classList.add('hidden');
+                adminView.classList.remove('hidden');
+                stopCamera();
+                renderAdminDashboard();
+            } else {
+                adminView.classList.add('hidden');
+                empView.classList.remove('hidden');
+                document.getElementById('form-emp-name').textContent = currentUser.name;
+                document.getElementById('form-emp-meta').textContent = `${currentUser.id} • ${currentUser.department}`;
+                renderEmployeeHistory();
+                startCamera();
+            }
+        }
+
+        // =====================================================================
+        // 6. KAMERA SELFIE & WATERMARK (TERMASUK KOORDINAT & JARAK)
+        // =====================================================================
+        const videoEl = document.getElementById('camera-stream');
+        const photoPreviewEl = document.getElementById('photo-preview');
+        const flashEl = document.getElementById('flash-overlay');
+        const fallbackBox = document.getElementById('camera-fallback-box');
+        const fallbackInput = document.getElementById('fallback-file-input');
+        const liveBadge = document.getElementById('live-indicator');
+        const captureBtn = document.getElementById('capture-btn');
+        const retakeBtn = document.getElementById('retake-btn');
+        const toggleUploadBtn = document.getElementById('toggle-upload-btn');
+        const canvasEl = document.getElementById('watermark-canvas');
+
+        async function startCamera() {
+            isUploadFallback = false;
+            capturedSelfieDataUrl = null;
+            fallbackBox.classList.add('hidden');
+            photoPreviewEl.classList.add('hidden');
+            videoEl.classList.remove('hidden');
+            liveBadge.classList.remove('hidden');
+            captureBtn.classList.remove('hidden');
+            retakeBtn.classList.add('hidden');
+            toggleUploadBtn.textContent = 'Upload Foto';
+
+            try {
+                if (!navigator.mediaDevices?.getUserMedia) {
+                    throw new Error('Kamera tidak didukung browser.');
+                }
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 1080 }, height: { ideal: 810 } },
+                    audio: false
+                });
+                videoEl.srcObject = cameraStream;
+            } catch {
+                showUploadFallback('Kamera tidak tersedia atau izin ditolak.');
+            }
+        }
+
+        function stopCamera() {
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(t => t.stop());
+                cameraStream = null;
+            }
+        }
+
+        function showUploadFallback(msg = 'Mode unggah foto aktif.') {
+            stopCamera();
+            isUploadFallback = true;
+            capturedSelfieDataUrl = null;
+            videoEl.classList.add('hidden');
+            liveBadge.classList.add('hidden');
+            captureBtn.classList.add('hidden');
+            retakeBtn.classList.add('hidden');
+            photoPreviewEl.classList.add('hidden');
+            fallbackBox.classList.remove('hidden');
+            document.getElementById('camera-error-msg').textContent = msg;
+            toggleUploadBtn.textContent = 'Buka Kamera';
+        }
+
+        toggleUploadBtn.addEventListener('click', () => {
+            if (isUploadFallback) startCamera();
+            else showUploadFallback('Pilih file foto selfie dari perangkat.');
+        });
+
+        function buildWatermarkedSelfie(sourceEl, mirror = false) {
+            const ctx = canvasEl.getContext('2d');
+            const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || 800;
+            const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || 600;
+            const maxW = 800;
+            const scale = srcW > maxW ? maxW / srcW : 1;
+            const w = Math.round(srcW * scale);
+            const h = Math.round(srcH * scale);
+
+            canvasEl.width = w;
+            canvasEl.height = h;
+
+            ctx.save();
+            if (mirror) {
+                ctx.translate(w, 0);
+                ctx.scale(-1, 1);
+            }
+            ctx.drawImage(sourceEl, 0, 0, w, h);
+            ctx.restore();
+
+            const { dateStr, timeStr } = formatIndonesiaDateTime(new Date());
+            const absenType = document.querySelector('input[name="absenType"]:checked')?.value || 'Masuk';
+            const coordText = gpsState.lat !== null
+                ? `${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}`
+                : 'GPS Tidak Terdeteksi';
+            const distText = gpsState.distanceMeters !== null
+                ? `Jarak: ${gpsState.distanceMeters}m (${gpsState.nearestZone?.name || 'Kantor'})`
+                : 'Jarak: -';
+            const zoneStatusText = gpsState.isInsideZone ? 'DALAM ZONA' : 'LUAR ZONA';
+
+            const pad = Math.round(w * 0.03);
+            const boxH = Math.round(h * 0.26);
+            const boxY = h - boxH;
+
+            const grad = ctx.createLinearGradient(0, boxY - 16, 0, h);
+            grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+            grad.addColorStop(0.25, 'rgba(15, 23, 42, 0.82)');
+            grad.addColorStop(1, 'rgba(15, 23, 42, 0.95)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, boxY - 16, w, boxH + 16);
+
+            ctx.fillStyle = gpsState.isInsideZone ? '#10b981' : '#f43f5e';
+            ctx.fillRect(pad, boxY + 6, 5, boxH - 12);
+
+            const x = pad + 14;
+            const f1 = Math.max(14, Math.round(w * 0.026));
+            const f2 = Math.max(11, Math.round(w * 0.02));
+            const f3 = Math.max(10, Math.round(w * 0.017));
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `bold ${f1}px Inter, sans-serif`;
+            ctx.fillText(`${currentUser.name} (${currentUser.id} • ${currentUser.department})`, x, boxY + 6 + f1);
+
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = `600 ${f2}px Inter, sans-serif`;
+            ctx.fillText(`[${absenType.toUpperCase()} • ${zoneStatusText}] ${dateStr} • ${timeStr}`, x, boxY + 10 + f1 + f2);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = `400 ${f3}px Inter, sans-serif`;
+            ctx.fillText(`GPS: ${coordText} | ${distText}`, x, boxY + 14 + f1 + f2 + f3);
+
+            return canvasEl.toDataURL('image/jpeg', 0.82);
+        }
+
+        captureBtn.addEventListener('click', () => {
+            if (!cameraStream) {
+                showToast('Kamera belum aktif.', 'warning');
+                return;
+            }
+            flashEl.classList.remove('hidden', 'animate-flash');
+            void flashEl.offsetWidth;
+            flashEl.classList.add('animate-flash');
+
+            capturedSelfieDataUrl = buildWatermarkedSelfie(videoEl, true);
+            photoPreviewEl.src = capturedSelfieDataUrl;
+            photoPreviewEl.classList.remove('hidden');
+            videoEl.classList.add('hidden');
+            liveBadge.classList.add('hidden');
+            captureBtn.classList.add('hidden');
+            retakeBtn.classList.remove('hidden');
+            showToast('Selfie berhasil diambil dengan watermark GPS & jarak.', 'success');
+        });
+
+        fallbackInput.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    capturedSelfieDataUrl = buildWatermarkedSelfie(img, false);
+                    photoPreviewEl.src = capturedSelfieDataUrl;
+                    photoPreviewEl.classList.remove('hidden');
+                    fallbackBox.classList.add('hidden');
+                    retakeBtn.classList.remove('hidden');
+                    showToast('Foto diunggah dan diberi watermark.', 'success');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        retakeBtn.addEventListener('click', () => {
+            capturedSelfieDataUrl = null;
+            fallbackInput.value = '';
+            if (isUploadFallback) showUploadFallback('Pilih foto selfie baru.');
+            else startCamera();
+        });
+
+        // =====================================================================
+        // 7. SUBMIT ABSENSI KARYAWAN & RIWAYAT PRIBADI
+        // =====================================================================
+        document.getElementById('attendance-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (!currentUser) return;
+
+            evaluateGeoFence();
+            renderAllGeoFenceUI();
+
+            if (!gpsState.isInsideZone) {
+                showToast('Absensi ditolak: posisi Anda berada di luar koordinat zona kantor!', 'error');
+                return;
+            }
+
+            if (!capturedSelfieDataUrl) {
+                showToast('Harap ambil atau unggah foto selfie terlebih dahulu.', 'warning');
+                return;
+            }
+
+            const now = new Date();
+            const { dateStr, isoDate, timeStr } = formatIndonesiaDateTime(now);
+            const absenType = document.querySelector('input[name="absenType"]:checked')?.value || 'Masuk';
+            const notes = document.getElementById('absen-notes').value.trim();
+
+            const record = {
+                id: 'REC-' + Date.now(),
+                userId: currentUser.id,
+                userName: currentUser.name,
+                department: currentUser.department,
+                type: absenType,
+                dateFormatted: dateStr,
+                isoDate,
+                timeFormatted: timeStr,
+                timestamp: now.toISOString(),
+                coords: gpsState.lat !== null ? `${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}` : '-',
+                distanceMeters: gpsState.distanceMeters,
+                zoneName: gpsState.nearestZone?.name || '-',
+                zoneValid: true,
+                simulated: gpsState.isSimulated,
+                notes: notes || '-',
+                photo: capturedSelfieDataUrl
+            };
+
+            attendanceRecords.unshift(record);
+            if (saveRecords()) {
+                document.getElementById('absen-notes').value = '';
+                retakeBtn.click();
+                renderEmployeeHistory();
+                showToast(`Absensi ${absenType} berhasil dikirim ke rekapan Admin!`, 'success');
+            } else {
+                attendanceRecords.shift();
+            }
+        });
+
+        function renderEmployeeHistory() {
+            if (!currentUser) return;
+            const myRecords = attendanceRecords.filter(r => r.userId === currentUser.id);
+            document.getElementById('emp-my-count').textContent = `${myRecords.length} Catatan`;
+
+            const listEl = document.getElementById('emp-history-list');
+            if (myRecords.length === 0) {
+                listEl.innerHTML = `
+                    <div class="text-center py-12 text-slate-400">
+                        <i data-lucide="calendar-x" class="w-10 h-10 mx-auto mb-2 opacity-60"></i>
+                        <p class="text-sm font-semibold text-slate-600">Belum ada riwayat absensi</p>
+                        <p class="text-xs mt-1">Gunakan formulir di samping untuk mencatat kehadiran Anda.</p>
+                    </div>
+                `;
+                lucide.createIcons({ root: listEl });
+                return;
+            }
+
+            listEl.innerHTML = myRecords.map(r => `
+                <div class="border border-slate-200/90 rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <button type="button" onclick="openPhotoModal('${r.id}')" class="w-16 h-16 rounded-xl overflow-hidden border border-slate-200 shrink-0 group relative">
+                            <img src="${r.photo}" alt="Selfie" class="w-full h-full object-cover group-hover:scale-105 transition">
+                        </button>
+                        <div class="min-w-0 space-y-0.5">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                ${getTypeBadge(r.type)}
+                                <span class="text-xs font-bold text-slate-800">${r.timeFormatted}</span>
+                                <span class="text-[11px] text-slate-400">${escapeHTML(r.dateFormatted)}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 truncate">
+                                Zona: <strong>${escapeHTML(r.zoneName)}</strong> (${r.distanceMeters ?? '-'}m) • ${escapeHTML(r.coords)}
+                            </p>
+                            ${r.notes && r.notes !== '-' ? `<p class="text-xs text-slate-600 italic truncate">"${escapeHTML(r.notes)}"</p>` : ''}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons({ root: listEl });
+        }
+
+        // =====================================================================
+        // 8. DASHBOARD ADMIN HRD (REKAPAN, GEO-FENCE & AKUN)
+        // =====================================================================
+        window.switchAdminTab = function(tabName) {
+            const tabs = ['recap', 'geofence', 'users'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`admin-tab-${t}`);
+                const panel = document.getElementById(`admin-panel-${t}`);
+                const isActive = t === tabName;
+                btn.className = isActive
+                    ? 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-2xs transition flex items-center gap-2'
+                    : 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2';
+                panel.classList.toggle('hidden', !isActive);
+            });
+            if (tabName === 'geofence') renderGeoFenceSettingsUI();
+            if (tabName === 'users') renderAdminUsersTable();
+            if (tabName === 'recap') renderAdminDashboard();
+        };
+
+        function getTypeBadge(type) {
+            const map = {
+                'Masuk': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                'Istirahat': 'bg-amber-50 text-amber-700 border-amber-200',
+                'Kembali': 'bg-cyan-50 text-cyan-700 border-cyan-200',
+                'Pulang': 'bg-blue-50 text-blue-700 border-blue-200'
+            };
+            return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${map[type] || 'bg-slate-100 text-slate-700 border-slate-200'}">${escapeHTML(type)}</span>`;
+        }
+
+        function renderAdminDashboard() {
+            const { isoDate: todayISO } = formatIndonesiaDateTime(new Date());
+            const todayRecords = attendanceRecords.filter(r => r.isoDate === todayISO);
+
+            document.getElementById('kpi-total').textContent = todayRecords.length;
+            document.getElementById('kpi-masuk').textContent = todayRecords.filter(r => r.type === 'Masuk').length;
+            document.getElementById('kpi-pulang').textContent = todayRecords.filter(r => r.type === 'Pulang').length;
+            document.getElementById('kpi-izin-sakit').textContent = todayRecords.filter(r => r.type === 'Istirahat' || r.type === 'Kembali').length;
+
+            const employees = users.filter(u => u.role === 'EMPLOYEE');
+            const checkedInIds = new Set(todayRecords.filter(r => r.type === 'Masuk').map(r => r.userId));
+            const belumMasukCount = employees.filter(e => !checkedInIds.has(e.id)).length;
+            document.getElementById('kpi-belum').textContent = belumMasukCount;
+
+            // Monitoring status hari ini
+            const monGrid = document.getElementById('admin-monitoring-grid');
+            monGrid.innerHTML = employees.map(emp => {
+                const empToday = todayRecords.filter(r => r.userId === emp.id);
+                const latest = empToday[0];
+                const hasMasuk = empToday.some(r => r.type === 'Masuk');
+                return `
+                    <div class="p-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/50 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-slate-900 truncate">${escapeHTML(emp.name)}</p>
+                            <p class="text-[11px] text-slate-500 truncate">${escapeHTML(emp.id)} • ${escapeHTML(emp.department)}</p>
+                        </div>
+                        <div class="text-right shrink-0">
+                            ${latest ? getTypeBadge(latest.type) : '<span class="text-[11px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">Belum Absen</span>'}
+                            <p class="text-[10px] text-slate-400 mt-0.5">${latest ? latest.timeFormatted : (hasMasuk ? 'Hadir' : '-')}</p>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Isi opsi divisi pada filter
+            const deptSelect = document.getElementById('filter-dept');
+            const currentDeptVal = deptSelect.value;
+            const depts = [...new Set([...users.map(u => u.department), ...attendanceRecords.map(r => r.department)].filter(Boolean))];
+            deptSelect.innerHTML = `<option value="ALL">Semua Divisi</option>` + depts.map(d => `<option value="${escapeHTML(d)}">${escapeHTML(d)}</option>`).join('');
+            if ([...deptSelect.options].some(o => o.value === currentDeptVal)) deptSelect.value = currentDeptVal;
+
+            renderAdminRecapTable();
+        }
+
+        function getFilteredAdminRecords() {
+            const q = document.getElementById('filter-search').value.trim().toLowerCase();
+            const dept = document.getElementById('filter-dept').value;
+            const type = document.getElementById('filter-type').value;
+            const dateVal = document.getElementById('filter-date').value;
+
+            return attendanceRecords.filter(r => {
+                const matchQ = !q || r.userName.toLowerCase().includes(q) || r.userId.toLowerCase().includes(q);
+                const matchDept = dept === 'ALL' || r.department === dept;
+                const matchType = type === 'ALL' || r.type === type;
+                const matchDate = !dateVal || r.isoDate === dateVal;
+                return matchQ && matchDept && matchType && matchDate;
+            });
+        }
+
+        function renderAdminRecapTable() {
+            const list = getFilteredAdminRecords();
+            document.getElementById('recap-count-badge').textContent = `${list.length} Data`;
+            const tbody = document.getElementById('admin-recap-tbody');
+
+            if (list.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-10 text-center text-slate-400 text-xs">
+                            Tidak ada rekapan kehadiran yang sesuai dengan filter.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = list.map(r => `
+                <tr class="hover:bg-slate-50/80 transition">
+                    <td class="py-3 px-4">
+                        <button type="button" onclick="openPhotoModal('${r.id}')" class="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 block group">
+                            <img src="${r.photo}" alt="Selfie" class="w-full h-full object-cover group-hover:scale-105 transition">
+                        </button>
+                    </td>
+                    <td class="py-3 px-4">
+                        <p class="font-bold text-slate-900">${escapeHTML(r.userName)}</p>
+                        <p class="text-[11px] text-slate-500">${escapeHTML(r.userId)} • ${escapeHTML(r.department)}</p>
+                    </td>
+                    <td class="py-3 px-4">${getTypeBadge(r.type)}</td>
+                    <td class="py-3 px-4">
+                        <p class="font-semibold text-slate-800">${escapeHTML(r.timeFormatted)}</p>
+                        <p class="text-[11px] text-slate-500">${escapeHTML(r.dateFormatted)}</p>
+                    </td>
+                    <td class="py-3 px-4">
+                        <p class="font-mono text-[11px] text-slate-700">${escapeHTML(r.coords)}</p>
+                        <p class="text-[11px] text-emerald-700 font-medium">${r.distanceMeters ?? '-'}m • ${escapeHTML(r.zoneName)}</p>
+                    </td>
+                    <td class="py-3 px-4 max-w-[180px] truncate text-slate-600">${escapeHTML(r.notes)}</td>
+                    <td class="py-3 px-4 text-right">
+                        <button type="button" onclick="deleteRecordById('${r.id}')" class="text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition" title="Hapus rekapan">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+            lucide.createIcons({ root: tbody });
+        }
+
+        window.deleteRecordById = function(id) {
+            attendanceRecords = attendanceRecords.filter(r => r.id !== id);
+            saveRecords();
+            renderAdminDashboard();
+            showToast('Rekapan kehadiran dihapus.', 'info');
+        };
+
+        ['filter-search', 'filter-dept', 'filter-type', 'filter-date'].forEach(id => {
+            document.getElementById(id).addEventListener('input', renderAdminRecapTable);
+            document.getElementById(id).addEventListener('change', renderAdminRecapTable);
+        });
+
+        // Pengaturan Geo-Fence di Panel Admin
+        function renderGeoFenceSettingsUI() {
+            const simToggle = document.getElementById('sim-gps-toggle');
+            const simLatInput = document.getElementById('sim-lat-input');
+            const simLngInput = document.getElementById('sim-lng-input');
+
+            if (simToggle) simToggle.checked = Boolean(geofenceConfig.simulation?.enabled);
+            if (simLatInput) simLatInput.value = geofenceConfig.simulation?.lat ?? -6.175392;
+            if (simLngInput) simLngInput.value = geofenceConfig.simulation?.lng ?? 106.827153;
+
+            const zonesContainer = document.getElementById('admin-zones-list');
+            zonesContainer.innerHTML = geofenceConfig.zones.map(z => `
+                <div class="p-4 rounded-2xl border ${z.active ? 'border-indigo-200 bg-indigo-50/30' : 'border-slate-200 bg-slate-50/60'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-slate-900">${escapeHTML(z.name)}</span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${z.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">
+                                ${z.active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                        </div>
+                        <p class="text-xs font-mono text-slate-600 mt-0.5">
+                            Lat: ${Number(z.lat).toFixed(6)} • Lng: ${Number(z.lng).toFixed(6)} • Radius: <strong>${z.radiusMeters}m</strong>
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="toggleZoneActive('${z.id}')"
+                            class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 transition">
+                            ${z.active ? 'Nonaktifkan' : 'Aktifkan'}
+                        </button>
+                        <button type="button" onclick="deleteZone('${z.id}')"
+                            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">
+                            Hapus
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        document.getElementById('sim-gps-toggle').addEventListener('change', (e) => {
+            geofenceConfig.simulation.enabled = e.target.checked;
+            saveGeofenceConfig();
+            refreshGeolocation(true);
+        });
+
+        function syncSimCoordsFromInputs() {
+            const lat = parseFloat(document.getElementById('sim-lat-input').value);
+            const lng = parseFloat(document.getElementById('sim-lng-input').value);
+            if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+                geofenceConfig.simulation.lat = lat;
+                geofenceConfig.simulation.lng = lng;
+                saveGeofenceConfig();
+                if (geofenceConfig.simulation.enabled) refreshGeolocation(false);
+            }
+        }
+
+        document.getElementById('sim-lat-input').addEventListener('change', syncSimCoordsFromInputs);
+        document.getElementById('sim-lng-input').addEventListener('change', syncSimCoordsFromInputs);
+
+        window.applySimPreset = function(mode) {
+            const activeZone = geofenceConfig.zones.find(z => z.active) || geofenceConfig.zones[0];
+            if (!activeZone) return;
+            if (mode === 'INSIDE') {
+                geofenceConfig.simulation.lat = Number(activeZone.lat);
+                geofenceConfig.simulation.lng = Number(activeZone.lng);
+            } else {
+                // Geser sekitar ~0.018 derajat (~2 km) ke luar zona
+                geofenceConfig.simulation.lat = Number((Number(activeZone.lat) + 0.018).toFixed(6));
+                geofenceConfig.simulation.lng = Number((Number(activeZone.lng) + 0.018).toFixed(6));
+            }
+            geofenceConfig.simulation.enabled = true;
+            saveGeofenceConfig();
+            renderGeoFenceSettingsUI();
+            refreshGeolocation(true);
+        };
+
+        window.setRadiusPreset = function(meters) {
+            document.getElementById('zone-radius-input').value = meters;
+        };
+
+        document.getElementById('fill-current-coords-btn').addEventListener('click', () => {
+            if (!navigator.geolocation) {
+                showToast('Geolocation tidak tersedia di browser.', 'error');
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    document.getElementById('zone-lat-input').value = pos.coords.latitude.toFixed(6);
+                    document.getElementById('zone-lng-input').value = pos.coords.longitude.toFixed(6);
+                    showToast('Koordinat GPS Anda saat ini berhasil diisikan.', 'success');
+                },
+                () => showToast('Gagal mengambil koordinat GPS Anda.', 'error'),
+                { enableHighAccuracy: true }
+            );
+        });
+
+        document.getElementById('add-zone-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = document.getElementById('zone-name-input').value.trim();
+            const radiusMeters = parseInt(document.getElementById('zone-radius-input').value, 10);
+            const lat = parseFloat(document.getElementById('zone-lat-input').value);
+            const lng = parseFloat(document.getElementById('zone-lng-input').value);
+
+            if (!name || Number.isNaN(lat) || Number.isNaN(lng) || Number.isNaN(radiusMeters) || radiusMeters < 10) {
+                showToast('Periksa kembali data zona koordinat.', 'warning');
+                return;
+            }
+
+            geofenceConfig.zones.unshift({
+                id: 'ZONE-' + Date.now(),
+                name,
+                lat,
+                lng,
+                radiusMeters,
+                active: true
+            });
+            saveGeofenceConfig();
+            renderGeoFenceSettingsUI();
+            e.target.reset();
+            document.getElementById('zone-radius-input').value = 100;
+            showToast(`Zona "${name}" berhasil ditambahkan.`, 'success');
+        });
+
+        window.toggleZoneActive = function(zoneId) {
+            const z = geofenceConfig.zones.find(item => item.id === zoneId);
+            if (!z) return;
+            z.active = !z.active;
+            saveGeofenceConfig();
+            renderGeoFenceSettingsUI();
+        };
+
+        window.deleteZone = function(zoneId) {
+            if (geofenceConfig.zones.length <= 1) {
+                showToast('Minimal harus ada 1 titik zona koordinat terdaftar.', 'warning');
+                return;
+            }
+            geofenceConfig.zones = geofenceConfig.zones.filter(item => item.id !== zoneId);
+            saveGeofenceConfig();
+            renderGeoFenceSettingsUI();
+            showToast('Zona koordinat dihapus.', 'info');
+        };
+
+        // Manajemen Akun Karyawan di Panel Admin
+        function renderAdminUsersTable() {
+            document.getElementById('users-count-badge').textContent = `${users.length} Akun`;
+            const tbody = document.getElementById('admin-users-tbody');
+            tbody.innerHTML = users.map(u => `
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-3 px-4 font-mono font-bold text-slate-800">${escapeHTML(u.id)}</td>
+                    <td class="py-3 px-4 font-semibold text-slate-900">${escapeHTML(u.name)}</td>
+                    <td class="py-3 px-4 text-slate-600">${escapeHTML(u.department)}</td>
+                    <td class="py-3 px-4 text-slate-600">${escapeHTML(u.email)}</td>
+                    <td class="py-3 px-4">
+                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${u.role === 'ADMIN' ? 'bg-violet-100 text-violet-800' : 'bg-indigo-50 text-indigo-700'}">
+                            ${u.role}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 text-right">
+                        ${u.id !== currentUser?.id ? `
+                            <button type="button" onclick="deleteUserAccount('${u.id}')" class="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg text-xs font-semibold">
+                                Hapus
+                            </button>
+                        ` : '<span class="text-[11px] text-slate-400">Aktif</span>'}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        window.deleteUserAccount = function(userId) {
+            users = users.filter(u => u.id !== userId);
+            saveUsers();
+            renderAdminUsersTable();
+            showToast('Akun berhasil dihapus.', 'info');
+        };
+
+        // =====================================================================
+        // 9. EXPORT CSV & MODAL ZOOM FOTO
+        // =====================================================================
+        document.getElementById('export-csv-btn').addEventListener('click', () => {
+            const list = getFilteredAdminRecords();
+            if (list.length === 0) {
+                showToast('Tidak ada data rekapan untuk diexport.', 'warning');
+                return;
+            }
+
+            const headers = [
+                'ID Rekapan', 'Tanggal', 'Jam', 'ID Karyawan', 'Nama Karyawan',
+                'Divisi', 'Jenis Absen', 'Koordinat GPS', 'Jarak (Meter)',
+                'Nama Zona', 'Status Zona', 'Catatan'
+            ];
+            const rows = list.map(r => [
+                r.id,
+                `"${r.dateFormatted}"`,
+                `"${r.timeFormatted}"`,
+                `"${r.userId}"`,
+                `"${r.userName.replace(/"/g, '""')}"`,
+                `"${r.department.replace(/"/g, '""')}"`,
+                r.type,
+                `"${r.coords}"`,
+                r.distanceMeters ?? '',
+                `"${(r.zoneName || '').replace(/"/g, '""')}"`,
+                r.zoneValid ? 'VALID' : 'LUAR_ZONA',
+                `"${(r.notes || '').replace(/"/g, '""')}"`
+            ]);
+
+            const csv = '\uFEFF' + [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            const { isoDate } = formatIndonesiaDateTime(new Date());
+            link.href = url;
+            link.download = `Rekapan_Absensi_GeoFence_${isoDate}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast('File CSV rekapan berhasil diunduh.', 'success');
+        });
+
+        window.openPhotoModal = function(recordId) {
+            const rec = attendanceRecords.find(r => r.id === recordId);
+            if (!rec) return;
+            document.getElementById('modal-title').textContent = `${rec.userName} (${rec.type})`;
+            document.getElementById('modal-subtitle').textContent = `${rec.dateFormatted} • ${rec.timeFormatted} • ${rec.zoneName} (${rec.distanceMeters ?? '-'}m)`;
+            document.getElementById('modal-img').src = rec.photo;
+            document.getElementById('modal-note').textContent = rec.notes && rec.notes !== '-' ? `Catatan: ${rec.notes}` : `GPS: ${rec.coords}`;
+            const dl = document.getElementById('modal-download');
+            dl.href = rec.photo;
+            dl.download = `Selfie_${rec.userId}_${rec.type}.jpg`;
+            document.getElementById('photo-modal').classList.remove('hidden');
+        };
+
+        document.getElementById('close-photo-modal').addEventListener('click', () => {
+            document.getElementById('photo-modal').classList.add('hidden');
+        });
+        document.getElementById('photo-modal').addEventListener('click', (e) => {
+            if (e.target.id === 'photo-modal') e.currentTarget.classList.add('hidden');
+        });
+
+        // Tombol Cek Ulang GPS & Bypass Admin ke Panel Geo-Fence
+        document.getElementById('header-geofence-btn').addEventListener('click', () => refreshGeolocation(true));
+        document.getElementById('auth-recheck-gps-btn').addEventListener('click', () => refreshGeolocation(true));
+        document.getElementById('lock-recheck-gps-btn').addEventListener('click', () => refreshGeolocation(true));
+        document.getElementById('lock-admin-bypass-btn').addEventListener('click', () => {
+            if (currentUser?.role === 'ADMIN') {
+                geofenceConfig.allowAdminOutside = true;
+                saveGeofenceConfig();
+                updateRouteView();
+                switchAdminTab('geofence');
+            }
+        });
+
+        // =====================================================================
+        // 10. INISIALISASI APLIKASI
+        // =====================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            loadAllData();
+            updateClock();
+            setInterval(updateClock, 1000);
+            updateRouteView();
+            refreshGeolocation(false);
+        });
+    </script>
+</body>
+</html>
