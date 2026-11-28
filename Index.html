@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <script src="https://unpkg.com/@zxing/library@latest/umd/index.min.js"></script>
+  <style>
+    body { font-family: sans-serif; text-align: center; padding: 20px; background: #f4f6f9; }
+    .card { background: white; padding: 20px; border-radius: 12px; max-width: 400px; margin: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+    label { display: block; text-align: left; font-size: 14px; font-weight: bold; margin-top: 10px; }
+    input, select, button { width: 100%; padding: 12px; margin: 6px 0 10px; font-size: 15px; border-radius: 8px; border: 1px solid #ccc; box-sizing: border-box; }
+    button { background: #1a73e8; color: white; border: none; font-weight: bold; cursor: pointer; }
+    button.secondary { background: #5f6368; }
+    button:disabled { background: #9aa0a6; cursor: not-allowed; }
+    .video-box { position: relative; width: 100%; background: #000; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+    video { width: 100%; max-height: 260px; object-fit: cover; display: block; }
+    #hasil { margin-top: 15px; font-weight: bold; padding: 12px; border-radius: 8px; line-height: 1.4; }
+    .sukses { background: #d4edda; color: #155724; }
+    .gagal { background: #f8d7da; color: #721c24; }
+    .loading { background: #fff3cd; color: #856404; }
+    .device-info { font-size: 11px; color: #888; margin-top: 15px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Absensi QR Lokasi</h2>
+
+    <label for="inputIdKaryawan">ID Karyawan:</label>
+    <input type="text" id="inputIdKaryawan" placeholder="Contoh: KRY001" autocomplete="off">
+
+    <label for="statusAbsen">Jenis Absen:</label>
+    <select id="statusAbsen">
+      <option value="MASUK">MASUK</option>
+      <option value="PULANG">PULANG</option>
+    </select>
+
+    <button type="button" id="btnMulaiKamera" onclick="mulaiKamera()">Aktifkan Kamera Scan</button>
+    <button type="button" id="btnStopKamera" class="secondary" onclick="hentikanKamera()" style="display:none;">Matikan Kamera</button>
+
+    <div class="video-box" id="videoBox" style="display:none;">
+      <video id="video" playsinline muted></video>
+    </div>
+
+    <label for="fileInput" style="margin-top:14px;">Atau Scan dari Foto QR/Barcode:</label>
+    <input type="file" id="fileInput" accept="image/*" capture="environment">
+
+    <div id="hasil" class="loading">Mengambil lokasi GPS... Pastikan GPS aktif!</div>
+    <div class="device-info" id="deviceInfo"></div>
+  </div>
+
+  <script>
+    let currentLat = null;
+    let currentLng = null;
+    let isProcessing = false;
+    let codeReader = null;
+
+    // 1. Device ID unik per browser/aplikasi
+    function getDeviceId() {
+      let devId = localStorage.getItem('absensi_device_id');
+      if (!devId) {
+        devId = 'DEV-' + Math.random().toString(36).substring(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
+        localStorage.setItem('absensi_device_id', devId);
+      }
+      return devId;
+    }
+
+    const myDeviceId = getDeviceId();
+    document.getElementById('deviceInfo').innerText = 'ID Perangkat: ' + myDeviceId;
+
+    // 2. Pantau lokasi GPS
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          currentLat = pos.coords.latitude;
+          currentLng = pos.coords.longitude;
+          if (!isProcessing) {
+            const hasilDiv = document.getElementById('hasil');
+            hasilDiv.className = '';
+            hasilDiv.innerText = 'GPS Terkunci. Isi ID Karyawan lalu scan QR/Barcode.';
+          }
+        },
+        (err) => {
+          const hasilDiv = document.getElementById('hasil');
+          hasilDiv.className = 'gagal';
+          hasilDiv.innerText = 'Gagal akses GPS (' + err.message + '). Izinkan lokasi di HP/aplikasi.';
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    } else {
+      alert("Perangkat/browser tidak mendukung GPS.");
+    }
+
+    // 3. Inisialisasi ZXing Reader
+    function getReader() {
+      if (!codeReader && window.ZXing) {
+        codeReader = new ZXing.BrowserMultiFormatReader();
+      }
+      return codeReader;
+    }
+
+    // 4. Scan kamera langsung
+    async function mulaiKamera() {
+      const reader = getReader();
+      if (!reader) {
+        alert("Library scanner ZXing gagal dimuat. Periksa koneksi internet.");
+        return;
+      }
+
+      document.getElementById('videoBox').style.display = 'block';
+      document.getElementById('btnMulaiKamera').style.display = 'none';
+      document.getElementById('btnStopKamera').style.display = 'block';
+
+      try {
+        // undefined = otomatis pilih kamera belakang jika tersedia
+        await reader.decodeFromVideoDevice(undefined, 'video', (result, err) => {
+          if (result && !isProcessing) {
+            kirimHasilScan(result.getText());
+          }
+        });
+      } catch (e) {
+        hentikanKamera();
+        const hasilDiv = document.getElementById('hasil');
+        hasilDiv.className = 'gagal';
+        hasilDiv.innerText = 'Kamera gagal dibuka: ' + (e.message || e) + '. Gunakan "Scan dari Foto" di atas.';
+      }
+    }
+
+    function hentikanKamera() {
+      if (codeReader) {
+        codeReader.reset();
+      }
+      document.getElementById('videoBox').style.display = 'none';
+      document.getElementById('btnMulaiKamera').style.display = 'block';
+      document.getElementById('btnStopKamera').style.display = 'none';
+    }
+
+    // 5. Scan dari file gambar / kamera bawaan HP
+    document.getElementById('fileInput').addEventListener('change', async function (event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = getReader();
+      if (!reader) {
+        alert("Library scanner ZXing gagal dimuat.");
+        return;
+      }
+
+      const url = URL.createObjectURL(file);
+      try {
+        const result = await reader.decodeFromImageUrl(url);
+        kirimHasilScan(result.getText());
+      } catch (e) {
+        const hasilDiv = document.getElementById('hasil');
+        hasilDiv.className = 'gagal';
+        hasilDiv.innerText = 'QR/Barcode tidak terbaca pada gambar. Coba foto lebih jelas dan dekat.';
+      } finally {
+        URL.revokeObjectURL(url);
+        event.target.value = '';
+      }
+    });
+
+    // 6. Kirim ke Apps Script
+    function kirimHasilScan(decodedText) {
+      if (isProcessing) return;
+
+      const idKaryawan = document.getElementById('inputIdKaryawan').value.trim();
+      if (!idKaryawan) {
+        alert("Silakan isi ID Karyawan terlebih dahulu sebelum scan!");
+        return;
+      }
+
+      if (currentLat === null || currentLng === null) {
+        alert("Tunggu sebentar, sistem sedang mengunci titik lokasi GPS Anda.");
+        return;
+      }
+
+      isProcessing = true;
+      hentikanKamera();
+
+      const status = document.getElementById('statusAbsen').value;
+      const hasilDiv = document.getElementById('hasil');
+      hasilDiv.className = 'loading';
+      hasilDiv.innerText = 'Memverifikasi QR/Barcode, perangkat & lokasi...';
+
+      google.script.run
+        .withSuccessHandler((res) => {
+          hasilDiv.className = res.sukses ? 'sukses' : 'gagal';
+          hasilDiv.innerText = res.pesan;
+          setTimeout(() => { isProcessing = false; }, 3500);
+        })
+        .withFailureHandler((err) => {
+          hasilDiv.className = 'gagal';
+          hasilDiv.innerText = 'Terjadi kesalahan sistem: ' + err.message;
+          isProcessing = false;
+        })
+        .prosesAbsen(decodedText, idKaryawan, status, currentLat, currentLng, myDeviceId);
+    }
+  </script>
+</body>
+</html>
